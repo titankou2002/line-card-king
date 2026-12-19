@@ -390,6 +390,9 @@ window.CARD_KING_CONFIG = {
       <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.346 0 .627.285.627.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
       發送名片
     </button>
+    <button type="button" class="icon-btn" id="btnCopyLink" title="複製名片網址" onclick="copyCardLink()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+    </button>
     <button type="button" class="icon-btn" id="btnGuideOpen" title="使用教學" onclick="openGuideModal()">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
     </button>
@@ -631,6 +634,9 @@ window.CARD_KING_CONFIG = {
       <div style="font-size:16px;font-weight:700;color:var(--t1);">LINE 名片王 · 快速上手</div>
       <button type="button" class="btn btn-sm" onclick="closeGuideModal()">關閉</button>
     </div>
+    <div style="font-size:12px;color:var(--t2);background:var(--raised);padding:8px 10px;border-radius:8px;text-align:left;line-height:1.45;">
+      目前畫面上是示範範本，直接點字即可改成你的資料，不會影響別人。
+    </div>
     <div class="guide-list">
       <div class="guide-step">
         <span class="guide-num">1</span>
@@ -806,6 +812,13 @@ let editingInlineKey = "";
 let rawLogoSource = null;
 let localEditUsed = Number(localStorage.getItem("ck_local_edit_used") || 0);
 let currentCardId = localStorage.getItem("ck_my_card_id") || "";
+/* 2026-12-11：改既有名片要帶「編輯 token」，伺服器建卡時會回傳，存在這台手機 */
+function cardEditTokens() { try { return JSON.parse(localStorage.getItem("ck_card_tokens") || "{}") || {}; } catch (e) { return {}; } }
+function cardEditToken(id) { return (id && cardEditTokens()[id]) || ""; }
+function rememberCardEditToken(id, tk) { if (!id || !tk) return; const m = cardEditTokens(); m[id] = tk; try { localStorage.setItem("ck_card_tokens", JSON.stringify(m)); } catch (e) {} }
+function cardOwnerProof(id) {
+  return { editToken: cardEditToken(id), sbToken: (session && session.access_token) || "", adminKey: (isAdminMode && localStorage.getItem("ck_admin_key")) || "" };
+}
 
 function defaultState() {
   return {
@@ -2399,9 +2412,10 @@ async function saveCard(silent, withModal) {
     if (withModal) showBusy("建立名片連結...", 92, "即將開啟 LINE 分享名單");
     const r = await fetch(CFG.GAS_API, {
       method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "ecardNotifyCreate", cardId: (profile && profile.slug) || currentCardId || "", userEmail: (session && session.user && session.user.email) || "", config: publishCfg })
+      body: JSON.stringify(Object.assign({ action: "ecardNotifyCreate", cardId: (profile && profile.slug) || currentCardId || "", config: publishCfg }, cardOwnerProof((profile && profile.slug) || currentCardId)))
     }).then(x => x.json());
     if (r && r.success && r.cardId) {
+      rememberCardEditToken(r.cardId, r.editToken);
       currentCardId = r.cardId;
       localStorage.setItem("ck_my_card_id", currentCardId);
       rememberAdminCard(currentCardId, publishCfg);
@@ -2428,6 +2442,22 @@ function openGuideModal() { document.getElementById("guideModal").style.display 
 function closeGuideModal() {
   document.getElementById("guideModal").style.display = "none";
   try { localStorage.setItem("ck_guide_seen", "1"); } catch (e) {}
+}
+async function copyCardLink() {
+  if (dirtySinceSave || !currentCardId) {
+    const ok = await saveCard(true, true);
+    hideBusy();
+    if (!ok || !currentCardId) return;
+  }
+  const url = "https://bigt.cc/line/card.html?preview=" + encodeURIComponent(currentCardId);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+      toast("已複製名片網址，可直接貼給好友");
+      return;
+    }
+  } catch (e) {}
+  prompt("複製您的專屬名片網址：", url);
 }
 function openDonateModal() { document.getElementById("donateModal").style.display = "flex"; }
 function closeDonateModal() { document.getElementById("donateModal").style.display = "none"; }
@@ -2466,9 +2496,10 @@ async function submitAuth() {
       if (regCfg.videoUrl && !/^https?:\/\//i.test(regCfg.videoUrl)) regCfg.videoUrl = "";
       fetch(CFG.GAS_API, {
         method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "ecardNotifyCreate", cardId: currentCardId || "", userEmail: email, config: regCfg })
+        body: JSON.stringify(Object.assign({ action: "ecardNotifyCreate", cardId: currentCardId || "", config: regCfg }, cardOwnerProof(currentCardId)))
       }).then(x => x.json()).then(r => {
         if (r && r.success && r.cardId) {
+          rememberCardEditToken(r.cardId, r.editToken);
           currentCardId = r.cardId;
           localStorage.setItem("ck_my_card_id", currentCardId);
         }
@@ -2626,6 +2657,7 @@ async function loadAdminCardList() {
   if (adminKey) {
     try {
       const r = await fetch(CFG.GAS_API + "?ac=ecardAdminList&key=" + encodeURIComponent(adminKey)).then(x => x.json());
+      if (r && r.code === "ECARD_KEY") { localStorage.removeItem("ck_admin_key"); toast("名片管理金鑰已更換，請在管理清單輸入新的電子名片專用金鑰"); }
       if (r && r.success && Array.isArray(r.items)) {
         r.items.forEach(it => {
           if (!it || !it.cardId) return;

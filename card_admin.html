@@ -186,7 +186,7 @@ window.CARD_KING_CONFIG = {
 
 <section id="loginBox" class="login">
   <h2>管理員驗證</h2>
-  <input type="password" id="inAdminKey" placeholder="輸入管理金鑰" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
+  <input type="password" id="inAdminKey" placeholder="輸入電子名片專用金鑰" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
   <div class="login-err" id="loginErr"></div>
   <button type="button" class="btn btn-pri" id="btnLogin" style="height:42px;font-size:14px;" onclick="login()">進入後台</button>
 </section>
@@ -262,7 +262,7 @@ let editingExpId = "";
 function esc(s) {
   return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 let toastTimer;
@@ -309,6 +309,7 @@ async function loadList(showToast) {
     const url = CFG.GAS_API + "?ac=ecardAdminList&key=" + encodeURIComponent(adminKey);
     const r = await fetch(url).then(x => x.json());
     if (!r || !r.success) {
+      if (r && r.code === "ECARD_KEY") { localStorage.removeItem("ck_admin_key"); toast("請改用電子名片專用金鑰登入"); return false; }
       if (showToast) toast((r && r.error) || "讀取失敗");
       return false;
     }
@@ -420,10 +421,10 @@ function renderTable() {
         </td>
         <td>
           <div class="act-cell">
-            <button type="button" class="${toggleCls}" onclick="toggleStatus('${esc(it.cardId)}','${nextStatus}',this)">${toggleLabel}</button>
+            <button type="button" class="${toggleCls}" data-act="toggle" data-id="${esc(it.cardId)}" data-next="${nextStatus}">${toggleLabel}</button>
             <a class="btn" href="card.html?preview=${encodeURIComponent(it.cardId)}" target="_blank" rel="noopener">預覽</a>
-            <button type="button" class="btn" onclick="openExpModal('${esc(it.cardId)}','${esc(displayName)}','${esc(it.expireDate || "")}')">到期日</button>
-            <button type="button" class="btn btn-danger" onclick="deleteCard('${esc(it.cardId)}','${esc(displayName)}')">刪除</button>
+            <button type="button" class="btn" data-act="exp" data-id="${esc(it.cardId)}" data-name="${esc(displayName)}" data-exp="${esc(it.expireDate || "")}">到期日</button>
+            <button type="button" class="btn btn-danger" data-act="del" data-id="${esc(it.cardId)}" data-name="${esc(displayName)}">刪除</button>
           </div>
         </td>
       </tr>
@@ -439,6 +440,16 @@ async function adminPost(payload) {
   });
   return r.json();
 }
+
+document.getElementById("tbody").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id || "";
+  if (act === "toggle") toggleStatus(id, btn.dataset.next || "active", btn);
+  else if (act === "exp") openExpModal(id, btn.dataset.name || id, btn.dataset.exp || "");
+  else if (act === "del") deleteCard(id, btn.dataset.name || id);
+});
 
 async function toggleStatus(cardId, nextStatus, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "處理中..."; }
